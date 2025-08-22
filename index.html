@@ -3,11 +3,30 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Jewel Case (Solid • Clockwise Spin • Thinner)</title>
+  <title>Jewel Case</title>
   <style>
-    html, body { height: 100%; margin: 0; background: #0000; }
-    canvas { display: block; width: 100%; height: 100%; }
-    /* Cursor is handled via JS */
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: transparent;
+    }
+    #jewel-wrapper {
+      width: 600px;   /* jewel case stays this size */
+      height: 600px;
+    }
+    canvas {
+      width: 100% !important;
+      height: 100% !important;
+      outline: none;
+      display: block;
+    }
+    canvas:focus {
+      outline: none;
+    }
   </style>
 
   <script type="importmap">
@@ -20,6 +39,8 @@
   </script>
 </head>
 <body>
+  <div id="jewel-wrapper"></div>
+
   <script type="module">
     // ======= SETTINGS =======
     const FRONT_URL = 'https://i.imgur.com/cW0S2ES.jpeg';
@@ -27,8 +48,6 @@
     const FACE_SIZE = 220;
     const DEPTH     = 12;          // visible case thickness
     const ROTATION_SPEED = 0.6;
-
-    //  Here’s your updated link:
     const LINK_URL = 'https://www.goodymoog.com/learn-more';
     // =========================
 
@@ -37,16 +56,17 @@
 
     // Renderer
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    const wrapper = document.getElementById("jewel-wrapper");
+    wrapper.appendChild(renderer.domElement);
     renderer.setClearAlpha(0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    document.body.appendChild(renderer.domElement);
 
     // Scene & Camera
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(30, window.innerWidth / window.innerHeight, 0.1, 5000);
+    const camera = new THREE.PerspectiveCamera(30, wrapper.clientWidth / wrapper.clientHeight, 0.1, 5000);
     scene.add(camera);
 
     // Environment
@@ -56,7 +76,9 @@
 
     // Lights
     scene.add(new THREE.AmbientLight(0xffffff, 0.25));
-    const key = new THREE.DirectionalLight(0xffffff, 0.7); key.position.set(1, 2, 2); scene.add(key);
+    const key = new THREE.DirectionalLight(0xffffff, 0.7);
+    key.position.set(1, 2, 2);
+    scene.add(key);
 
     // Textures
     const loader = new THREE.TextureLoader();
@@ -115,13 +137,11 @@
       return raycaster.intersectObject(caseMesh, false).length > 0;
     }
 
-    // Hover: change cursor to pointer when over the case
     renderer.domElement.addEventListener('pointermove', (e) => {
       setPointerFromEvent(e);
       renderer.domElement.style.cursor = intersectsCase() ? 'pointer' : 'default';
     });
 
-    // Click: open link if the case is clicked
     renderer.domElement.addEventListener('pointerdown', (e) => {
       setPointerFromEvent(e);
       if (intersectsCase()) {
@@ -130,14 +150,6 @@
       }
     }, { passive: true });
     // ===================================
-
-    // Resize
-    window.addEventListener('resize', () => {
-      renderer.setSize(window.innerWidth, window.innerHeight);
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      fitCamera(caseMesh);
-    });
 
     // Animation
     const clock = new THREE.Clock();
