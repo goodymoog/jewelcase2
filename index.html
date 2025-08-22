@@ -23,10 +23,9 @@
       height: 100% !important;
       outline: none;
       display: block;
+      cursor: pointer; /* hint that it's clickable */
     }
-    canvas:focus {
-      outline: none;
-    }
+    canvas:focus { outline: none; }
   </style>
 
   <script type="importmap">
@@ -99,7 +98,7 @@
       metalness: 0.0
     });
 
-    // Box geometry: front, back, and sides
+    // Box geometry
     const materials = [sideMat, sideMat, sideMat, sideMat, frontMat, backMat];
     const geom = new THREE.BoxGeometry(FACE_SIZE, FACE_SIZE, DEPTH);
     const caseMesh = new THREE.Mesh(geom, materials);
@@ -142,11 +141,17 @@
       renderer.domElement.style.cursor = intersectsCase() ? 'pointer' : 'default';
     });
 
+    // Redirect the *entire page* (breaks out of iframe)
     renderer.domElement.addEventListener('pointerdown', (e) => {
       setPointerFromEvent(e);
       if (intersectsCase()) {
-        const win = window.open(LINK_URL, '_blank', 'noopener,noreferrer');
-        if (!win) window.location.href = LINK_URL;
+        try {
+          // Navigate the topmost browsing context (Squarespace page)
+          window.top.location.href = LINK_URL;
+        } catch (err) {
+          // Fallback: navigate current frame
+          window.location.href = LINK_URL;
+        }
       }
     }, { passive: true });
     // ===================================
