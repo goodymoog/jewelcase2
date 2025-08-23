@@ -1,3 +1,4 @@
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -13,10 +14,17 @@
       justify-content: center;
       align-items: center;
       background: transparent;
+
+      /* Prevent page scrolling/bounce */
+      overflow: hidden;
+      overscroll-behavior: none;
+      position: fixed;  /* lock to viewport */
+      inset: 0;
     }
     #jewel-wrapper {
-      width: 600px;  /* jewel case fixed size */
-      height: 600px;
+      /* Never exceed viewport, but cap at 600px */
+      width: min(600px, 100vw);
+      height: min(600px, 100vh);
     }
     canvas {
       width: 100% !important;
@@ -24,6 +32,9 @@
       outline: none;
       display: block;
       cursor: pointer;
+
+      /* Stop touch panning/zooming on the element */
+      touch-action: none;
     }
     canvas:focus { outline: none; }
   </style>
@@ -69,6 +80,20 @@
       renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping; // keep for plastic sides
+
+      // Block scroll/zoom gestures while interacting with canvas
+      const canvas = renderer.domElement;
+      const blocker = (e) => e.preventDefault();
+      const opts = { passive: false };
+      canvas.addEventListener('wheel', blocker, opts);
+      canvas.addEventListener('touchmove', blocker, opts);
+      // Prevent double-tap zoom on iOS
+      let lastTap = 0;
+      canvas.addEventListener('touchend', (e) => {
+        const now = Date.now();
+        if (now - lastTap < 350) e.preventDefault();
+        lastTap = now;
+      }, opts);
 
       // Scene & Camera
       scene = new THREE.Scene();
@@ -116,7 +141,6 @@
       fitCamera(caseMesh);
 
       // ===== context loss/restore handlers =====
-      const canvas = renderer.domElement;
       canvas.addEventListener('webglcontextlost', (e) => {
         e.preventDefault(); // we will restore
         stop();
@@ -255,5 +279,3 @@
   </script>
 </body>
 </html>
-
-
