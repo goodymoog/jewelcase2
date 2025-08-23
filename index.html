@@ -15,7 +15,7 @@
       background: transparent;
     }
     #jewel-wrapper {
-      width: 600px;   /* jewel case stays this size */
+      width: 600px;  /* jewel case fixed size */
       height: 600px;
     }
     canvas {
@@ -23,7 +23,7 @@
       height: 100% !important;
       outline: none;
       display: block;
-      cursor: pointer; /* hint that it's clickable */
+      cursor: pointer;
     }
     canvas:focus { outline: none; }
   </style>
@@ -45,7 +45,7 @@
     const FRONT_URL = 'https://i.imgur.com/cW0S2ES.jpeg';
     const BACK_URL  = 'https://i.imgur.com/UxjU3wU.jpeg';
     const FACE_SIZE = 220;
-    const DEPTH     = 12;          // visible case thickness
+    const DEPTH     = 12;
     const ROTATION_SPEED = 0.6;
     const LINK_URL = 'https://www.goodymoog.com/learn-more';
     // =========================
@@ -53,59 +53,116 @@
     import * as THREE from 'three';
     import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-    // Renderer
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    const wrapper = document.getElementById("jewel-wrapper");
-    wrapper.appendChild(renderer.domElement);
-    renderer.setClearAlpha(0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    let renderer, scene, camera, pmrem, envRT, caseMesh, clock;
+    let running = false;
 
-    // Scene & Camera
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(30, wrapper.clientWidth / wrapper.clientHeight, 0.1, 5000);
-    scene.add(camera);
+    function init() {
+      // Clean up if re-initting
+      disposeEverything();
 
-    // Environment
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.5);
-    scene.environment = envRT.texture;
+      // Renderer
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      const wrapper = document.getElementById('jewel-wrapper');
+      wrapper.appendChild(renderer.domElement);
+      renderer.setClearAlpha(0);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(wrapper.clientWidth, wrapper.clientHeight);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping; // keep for plastic sides
 
-    // Lights
-    scene.add(new THREE.AmbientLight(0xffffff, 0.25));
-    const key = new THREE.DirectionalLight(0xffffff, 0.7);
-    key.position.set(1, 2, 2);
-    scene.add(key);
+      // Scene & Camera
+      scene = new THREE.Scene();
+      camera = new THREE.PerspectiveCamera(30, wrapper.clientWidth / wrapper.clientHeight, 0.1, 5000);
+      scene.add(camera);
 
-    // Textures
-    const loader = new THREE.TextureLoader();
-    loader.setCrossOrigin('anonymous');
-    const setupTex = (t) => {
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy?.() || 0, 8);
-    };
-    const frontTex = loader.load(FRONT_URL, setupTex);
-    const backTex  = loader.load(BACK_URL , setupTex);
+      // Environment
+      pmrem = new THREE.PMREMGenerator(renderer);
+      envRT = pmrem.fromScene(new RoomEnvironment(), 0.5);
+      scene.environment = envRT.texture;
 
-    // Materials
-    const frontMat = new THREE.MeshBasicMaterial({ map: frontTex });
-    const backMat  = new THREE.MeshBasicMaterial({ map: backTex });
-    const sideMat  = new THREE.MeshStandardMaterial({
-      color: 0xced3da,
-      roughness: 0.4,
-      metalness: 0.0
-    });
+      // Lights
+      scene.add(new THREE.AmbientLight(0xffffff, 0.25));
+      const key = new THREE.DirectionalLight(0xffffff, 0.7);
+      key.position.set(1, 2, 2);
+      scene.add(key);
 
-    // Box geometry
-    const materials = [sideMat, sideMat, sideMat, sideMat, frontMat, backMat];
-    const geom = new THREE.BoxGeometry(FACE_SIZE, FACE_SIZE, DEPTH);
-    const caseMesh = new THREE.Mesh(geom, materials);
-    caseMesh.name = 'jewel-case';
-    scene.add(caseMesh);
+      // Textures
+      const loader = new THREE.TextureLoader();
+      loader.setCrossOrigin('anonymous');
+      const setupTex = (t) => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy?.() || 0, 8);
+      };
+      const frontTex = loader.load(FRONT_URL, setupTex);
+      const backTex  = loader.load(BACK_URL , setupTex);
 
-    // Fit camera
+      // Materials (disable tone mapping on covers to avoid tint)
+      const frontMat = new THREE.MeshBasicMaterial({ map: frontTex, toneMapped: false, transparent: true });
+      const backMat  = new THREE.MeshBasicMaterial({ map: backTex,  toneMapped: false });
+      const sideMat  = new THREE.MeshStandardMaterial({
+        color: 0xced3da,
+        roughness: 0.4,
+        metalness: 0.0
+      });
+
+      // Geometry
+      const materials = [sideMat, sideMat, sideMat, sideMat, frontMat, backMat];
+      const geom = new THREE.BoxGeometry(FACE_SIZE, FACE_SIZE, DEPTH);
+      caseMesh = new THREE.Mesh(geom, materials);
+      caseMesh.name = 'jewel-case';
+      scene.add(caseMesh);
+
+      // Fit camera
+      fitCamera(caseMesh);
+
+      // ===== context loss/restore handlers =====
+      const canvas = renderer.domElement;
+      canvas.addEventListener('webglcontextlost', (e) => {
+        e.preventDefault(); // we will restore
+        stop();
+      }, { passive: false });
+
+      canvas.addEventListener('webglcontextrestored', () => {
+        // Rebuild completely for reliability across browsers/iframes
+        init();
+        start();
+      });
+
+      // Click / hover
+      const raycaster = new THREE.Raycaster();
+      const pointerNDC = new THREE.Vector2();
+
+      function setPointerFromEvent(e) {
+        const rect = renderer.domElement.getBoundingClientRect();
+        pointerNDC.set(
+          ((e.clientX - rect.left) / rect.width) * 2 - 1,
+          -((e.clientY - rect.top) / rect.height) * 2 + 1
+        );
+      }
+
+      function intersectsCase() {
+        raycaster.setFromCamera(pointerNDC, camera);
+        return raycaster.intersectObject(caseMesh, false).length > 0;
+      }
+
+      canvas.addEventListener('pointermove', (e) => {
+        setPointerFromEvent(e);
+        canvas.style.cursor = intersectsCase() ? 'pointer' : 'default';
+      });
+
+      // Redirect entire page (breaks out of Squarespace iframe)
+      canvas.addEventListener('pointerdown', (e) => {
+        setPointerFromEvent(e);
+        if (intersectsCase()) {
+          try { window.top.location.href = LINK_URL; }
+          catch { window.location.href = LINK_URL; }
+        }
+      }, { passive: true });
+
+      // Animation clock
+      clock = new THREE.Clock();
+    }
+
     function fitCamera(obj) {
       const box = new THREE.Box3().setFromObject(obj);
       const size = new THREE.Vector3(); box.getSize(size);
@@ -118,51 +175,85 @@
       camera.far = dist + maxDim * 2;
       camera.updateProjectionMatrix();
     }
-    fitCamera(caseMesh);
 
-    // ===== Clickable / Hover logic =====
-    const raycaster = new THREE.Raycaster();
-    const pointerNDC = new THREE.Vector2();
-
-    function setPointerFromEvent(e) {
-      const rect = renderer.domElement.getBoundingClientRect();
-      const x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      const y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-      pointerNDC.set(x, y);
+    function start() {
+      if (running) return;
+      running = true;
+      renderer.setAnimationLoop(() => {
+        const dt = clock.getDelta();
+        caseMesh.rotation.y -= ROTATION_SPEED * dt;
+        renderer.render(scene, camera);
+      });
     }
 
-    function intersectsCase() {
-      raycaster.setFromCamera(pointerNDC, camera);
-      return raycaster.intersectObject(caseMesh, false).length > 0;
+    function stop() {
+      if (!running) return;
+      running = false;
+      renderer.setAnimationLoop(null);
     }
 
-    renderer.domElement.addEventListener('pointermove', (e) => {
-      setPointerFromEvent(e);
-      renderer.domElement.style.cursor = intersectsCase() ? 'pointer' : 'default';
-    });
+    function disposeEverything() {
+      if (!renderer) return;
+      stop();
 
-    // Redirect the *entire page* (breaks out of iframe)
-    renderer.domElement.addEventListener('pointerdown', (e) => {
-      setPointerFromEvent(e);
-      if (intersectsCase()) {
-        try {
-          // Navigate the topmost browsing context (Squarespace page)
-          window.top.location.href = LINK_URL;
-        } catch (err) {
-          // Fallback: navigate current frame
-          window.location.href = LINK_URL;
+      // Dispose scene contents
+      scene?.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.geometry?.dispose?.();
+          if (Array.isArray(obj.material)) {
+            obj.material.forEach((m) => {
+              m.map?.dispose?.();
+              m.dispose?.();
+            });
+          } else {
+            obj.material?.map?.dispose?.();
+            obj.material?.dispose?.();
+          }
         }
-      }
-    }, { passive: true });
-    // ===================================
+      });
 
-    // Animation
-    const clock = new THREE.Clock();
-    renderer.setAnimationLoop(() => {
-      const dt = clock.getDelta();
-      caseMesh.rotation.y -= ROTATION_SPEED * dt;
-      renderer.render(scene, camera);
+      // Dispose environment
+      envRT?.texture?.dispose?.();
+      envRT?.dispose?.();
+      pmrem?.dispose?.();
+
+      // Remove canvas & dispose renderer
+      renderer.domElement?.parentNode?.removeChild?.(renderer.domElement);
+      renderer.dispose();
+      renderer = null;
+    }
+
+    // ===== page lifecycle =====
+    window.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') stop();
+      else start();
     });
+
+    // Pause on leave; restart/reinit on restore from bfcache
+    window.addEventListener('pagehide', () => { stop(); }, { capture: true });
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) { // restored from bfcache
+        init();
+        start();
+      } else {
+        start();
+      }
+    });
+
+    // Initial boot
+    init();
+    start();
+
+    // Keep size correct if layout changes while away/embedded
+    const wrapperEl = document.getElementById('jewel-wrapper');
+    new ResizeObserver(() => {
+      if (!renderer || !camera) return;
+      renderer.setSize(wrapperEl.clientWidth, wrapperEl.clientHeight);
+      camera.aspect = wrapperEl.clientWidth / wrapperEl.clientHeight;
+      camera.updateProjectionMatrix();
+    }).observe(wrapperEl);
   </script>
 </body>
 </html>
+
+
